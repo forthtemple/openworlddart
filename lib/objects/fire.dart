@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:openworld/updateable.dart';
 //import 'package:openworld_gl/native-array/index.dart';
 import 'package:three_js/three_js.dart' as THREE;
+import '../asset_pack.dart';
 //import 'dart:math' as math;
 //import 'dart:io' show Platform;
 // 'System.out.println("version"+ gl.getContext().getGLSLVersionString()); ',
@@ -275,7 +276,6 @@ class VolumetricFire extends Updateable {
 
   initMaterial() async {
    // var material;
-    var textureLoader = new THREE.TextureLoader();
 
 
     /*if (! !material) {
@@ -286,7 +286,7 @@ class VolumetricFire extends Updateable {
     // Canvas2D で noise 画像を作る
    // print("xxx"+VolumetricFire.texturePath);
     if (nzw==null) {
-      nzw = await textureLoader.fromAsset(VolumetricFire.texturePath + 'nzw.png');
+      nzw = await AssetPack.loadTexture(VolumetricFire.texturePath + 'nzw.png');
       nzw?.wrapS = THREE.RepeatWrapping;
       nzw?.wrapT = THREE.RepeatWrapping;
       nzw?.magFilter = THREE.LinearFilter;
@@ -294,7 +294,7 @@ class VolumetricFire extends Updateable {
     }
 
     if (fireProfile==null) {
-      fireProfile = await textureLoader.fromAsset(
+      fireProfile = await AssetPack.loadTexture(
           VolumetricFire.texturePath + 'firetex.png');
       fireProfile?.wrapS = THREE.ClampToEdgeWrapping;
       fireProfile?.wrapT = THREE.ClampToEdgeWrapping;

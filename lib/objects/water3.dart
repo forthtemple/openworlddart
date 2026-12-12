@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:three_js_core/three_js_core.dart';
 import 'package:three_js_core_loaders/three_js_core_loaders.dart';
 import 'package:three_js_math/three_js_math.dart';
+import '../asset_pack.dart';
 import './reflector.dart';
 import './refractor.dart';
 
@@ -30,9 +31,8 @@ class WaterOptions{
     this.shader = shader ?? Water.waterShader;
     this.flowDirection = flowDirection ?? Vector2( 1, 0 );
 
-    final textureLoader = TextureLoader();
-    this.normalMap0 = normalMap0 ?? textureLoader.fromAsset( 'assets/Water_1_M_Normal.jpg',package: 'three_js_objects');
-    this.normalMap1 = normalMap1 ?? textureLoader.fromAsset( 'assets/Water_2_M_Normal.jpg',package: 'three_js_objects');
+    this.normalMap0 = normalMap0 ?? AssetPack.loadPackageTexture('assets/Water_1_M_Normal.jpg', 'three_js_objects');
+    this.normalMap1 = normalMap1 ?? AssetPack.loadPackageTexture('assets/Water_2_M_Normal.jpg', 'three_js_objects');
   }
 
   WaterOptions.fromMap(Map<String,dynamic> options){
@@ -48,11 +48,10 @@ class WaterOptions{
 		inclusiveOnly = options['inclusiveOnly'] ?? false;
 		includeInReflection = List<Object3D>.from(options['includeInReflection'] ?? const <Object3D>[]);
 
-		final textureLoader = TextureLoader();
 
 		flowMap = options['flowMap'];
     if(options['normalMap0'] == null){
-      textureLoader.fromAsset( 'assets/Water_1_M_Normal.jpg',package: 'three_js_objects').then((m){
+      AssetPack.loadPackageTexture('assets/Water_1_M_Normal.jpg', 'three_js_objects').then((m){
         normalMap0 = m!;
       });
     }
@@ -61,7 +60,7 @@ class WaterOptions{
     }
 
     if(options['normalMap1'] == null){
-      textureLoader.fromAsset( 'assets/Water_2_M_Normal.jpg',package: 'three_js_objects').then((m){
+      AssetPack.loadPackageTexture('assets/Water_2_M_Normal.jpg', 'three_js_objects').then((m){
         normalMap1 = m!;
       });
     }
