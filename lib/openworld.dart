@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui';
 import 'package:image/image.dart' as im;
 
@@ -34,14 +35,24 @@ export 'ms3d/ms3d.dart';
 export 'ms3d/smd.dart';
 export 'ms3d/ms3d_terrain.dart';
 import 'surface_grid.dart';
+import 'obstacle_grid.dart';
 
 class Space {
   static late THREE.Scene _scene;
-  static late THREE.Group mesh;
+  static late THREE.Object3D mesh;
   static late THREE.Object3D _roof;
   static late Map<int, THREE.Object3D>
   _surfaces; // Is a list because in future might have levels
   static late THREE.Object3D _walls;
+
+  // Meshes with "obstacle" in their name: ground you can't stand on, tested
+  // as 2D shapes seen from above (MudClient3D's <SPACE obstacle=...>).
+  // See hitObstacle() and obstacle_grid.dart.
+  static ObstacleGrid? _obstacles;
+
+  /// Hide the obstacle meshes when Space.init finds them (they're collision
+  /// shapes, not scenery). Set to false before init to see them.
+  static bool hideobstacles = true;
   static late Map<THREE.Object3D, THREE.BoundingSphere> _wallBoundingSpheres =
       {};
 
@@ -105,6 +116,7 @@ class Space {
       var obj = mesh.children[i];
       int ind = obj.name.indexOf("surface");
       if (ind != -1) {
+        print("found surface");
         var level = 0;
 
         if (ind + 7 < obj.name.length) {
@@ -173,6 +185,23 @@ class Space {
     // or deform), so precomputing this here means the cheap ray/sphere or
     // ray/box pre-filter used there costs nothing beyond this one-time setup.
     _computeWallBounds();
+
+    // Get all meshes with the word obstacle in them for obstacle tests.
+    // Unlike walls these aren't cloned: the grid keeps only their x/z
+    // triangles, taken from the meshes' world matrices now.
+    mesh.updateMatrixWorld(true);
+    final obstacleObjects = <THREE.Object3D>[];
+    for (var i = 0; i < mesh.children.length; i++) {
+      var obj = mesh.children[i];
+      if (obj.name.contains("obstacle")) obstacleObjects.add(obj);
+    }
+    _obstacles = obstacleObjects.isEmpty ? null : ObstacleGrid.build(obstacleObjects);
+    if (hideobstacles) {
+      for (final obj in obstacleObjects) obj.visible = false;
+    }
+    if (_obstacles != null)
+      print("obstacles: " + obstacleObjects.length.toString() + " objects, " + _obstacles!.triangleCount.toString() + " triangles");
+
     // Get the roof meshes
     _roof = mesh.clone(); // why must the roof be cloned????
     for (var i = _roof.children.length - 1; i >= 0; i--) {
@@ -1228,6 +1257,23 @@ class Space {
   }
 
   /// Distance local coordinates are from the wall in the direction from the camera to the position localx,localy,localz
+  /// True if world position ([worldx], [worldy]) is on an obstacle: inside
+  /// any triangle of a terrain mesh named "obstacle", seen from above
+  /// (MudClient3D's MS3DModel.getCollision). Use it with distanceWall in the
+  /// movement check, e.g. if (Space.hitObstacle(x, y)) put the camera back.
+  static bool hitObstacle(double worldx, double worldy) {
+    return _obstacles?.contains(worldx, -worldy) ?? false;
+  }
+
+  /// hitObstacle for three.js local coordinates (e.g. camera.position.x,
+  /// camera.position.z).
+  static bool hitObstacleLocal(double localx, double localz) {
+    return _obstacles?.contains(localx, localz) ?? false;
+  }
+
+  /// True if Space.init found any obstacle meshes.
+  static bool get hasObstacles => _obstacles != null && !_obstacles!.isEmpty;
+
   static distanceWall(localx, localy, localz, {offsetz}) {
     if (_surfaces != null &&
         _surfaces[0]?.children != null &&
@@ -2889,7 +2935,6 @@ class VirtualJoystick {
 
   bool _stickpressed = false;
   bool _screenpressed = false;
-  double swipeturnamt=30000;  // when drag horizontally on screen how fast do you turn
 
   int joysticksize =
       320; // How big is the joystick so know to ignore touches in that area
@@ -2904,11 +2949,6 @@ class VirtualJoystick {
     // this._space = space;
     this._active = true;
     keyboard = Keyboard();
-    if (System.isDesktop())
-       swipeturnamt=30000;
-    else
-       swipeturnamt=0.5*30000;
-
     if (joysticksize != null) this.joysticksize = joysticksize;
     if (minpitch != null) this.minpitch = minpitch.toDouble();
     if (maxpitch != null) this.maxpitch = maxpitch.toDouble();
@@ -3024,11 +3064,10 @@ class VirtualJoystick {
     // divide by 6 size that dont accidently change pitch
     if ((_lastClientX - clientX).abs() > (_lastClientY - clientY).abs() / 6) {
       // Mean horizontal swipe so turn
-
       Keyboard.lastturntick = System.currentMilliseconds();
       Camera.setTurn(
         Camera.turn -
-            (swipeturnamt * delta * ((_lastClientX - clientX) / screenWidth)),
+            (30000 * delta * ((_lastClientX - clientX) / screenWidth)),
       ); //THREE.MathUtils.radToDeg(roty));
     } else {
       // Vertical swipe so pitch
@@ -3169,7 +3208,7 @@ class VirtualJoystick {
       }
       if (((this.keyboard.pressed("W") || this.keyboard.pressed("up"))) &&
           !You.immobile) {
-        //print("move forward"+(-You.speed* You.drag * frameTime).toString()+' '+You.speed.toString()+' ' +You.drag.toString());
+        //  print("move forward"+(-You.speed* You.drag * frameTime).toString()+' '+You.speed.toString()+' ' +You.drag.toString());
         var ok;
         // print("you"+You.level.toString());
         if (You.level > 0) {
@@ -3251,8 +3290,7 @@ class VirtualJoystick {
     // This is for the joystick
     // If smartphone then the joystick left and right turns you left and right while if web then will slide you left and right
     if (this._active) {
-      const fct = 2.0;   // move amount factor with joystick
-
+      // const fct = 3;
       if (this.right() > 0) {
         if (joystickturn && !You.immobileturn)
           Camera.setTurn(
@@ -3300,7 +3338,7 @@ class VirtualJoystick {
           //testintersect.up=Camera._camera.up.clone();
           testintersect.quaternion = Camera._camera.quaternion.clone();
           // Makes no sense that this is negative
-          testintersect.translateZ(-You.speed * You.drag * this.down() * frameTime* fct-0.04);//-moveamt - 0.04);
+          testintersect.translateZ(-You.speed * You.drag * this.down() * frameTime-0.04);//-moveamt - 0.04);
           var intersect = Space.localIntersectSurfaceVector(
             testintersect.position.x,
             Camera._camera.position.y,
@@ -3315,7 +3353,7 @@ class VirtualJoystick {
           ok = true;
         if (ok)
          Space.objForwardSurface(Camera._camera,
-          -You.speed * You.drag * this.up() * You.drag * frameTime*fct,
+          -You.speed * You.drag * this.up() * You.drag * frameTime,
           Camera.cameraoffset,
           level: You.level,
         );
@@ -3327,7 +3365,7 @@ class VirtualJoystick {
           testintersect.position = Camera._camera.position.clone();
           testintersect.quaternion = Camera._camera.quaternion.clone();
           // Makes no sense that this is negative
-          testintersect.translateZ(You.speed * You.drag * this.down() * frameTime*fct+ 0.04);
+          testintersect.translateZ(You.speed * You.drag * this.down() * frameTime+ 0.04);
           var intersect = Space.localIntersectSurfaceVector(
             testintersect.position.x,
             Camera._camera.position.y,
@@ -3341,7 +3379,7 @@ class VirtualJoystick {
         if (ok)
           Space.objForwardSurface(
           Camera._camera,
-          You.speed * You.drag * this.down() * frameTime*fct,
+          You.speed * You.drag * this.down() * frameTime,
           Camera.cameraoffset,
             level: You.level
         );
@@ -3351,6 +3389,71 @@ class VirtualJoystick {
 }
 
 /// Functions for textures such as creating a text texture and lerping opacity of texture
+/// Worker for Texture.createNormalMaps (top level so compute() can run it
+/// off the UI thread). Takes RGBA bytes and returns tangent-space normal map
+/// RGBA bytes in the same row order: height from luminance, optional box
+/// blur, slopes by central differences with wrap-around (textures tile).
+Uint8List _buildNormalMap(Map<String, dynamic> a) {
+  final Uint8List rgba = a['rgba'];
+  final int w = a['width'], h = a['height'];
+  final double scale = (a['scale'] as num).toDouble();
+  final bool flipY = a['flipY'] == true, invert = a['invert'] == true;
+  final int smooth = (a['smooth'] as num).toInt();
+  final n = w * h;
+
+  // Height 0..1 from luminance.
+  var height = Float32List(n);
+  for (int i = 0, p = 0; i < n; i++, p += 4) {
+    final l = (0.299 * rgba[p] + 0.587 * rgba[p + 1] + 0.114 * rgba[p + 2]) / 255.0;
+    height[i] = invert ? 1.0 - l : l;
+  }
+
+  // Separable box blur, wrapping at the edges.
+  if (smooth > 0) {
+    final tmp = Float32List(n);
+    final div = 2 * smooth + 1;
+    for (int y = 0; y < h; y++) {
+      final row = y * w;
+      for (int x = 0; x < w; x++) {
+        double s = 0;
+        for (int k = -smooth; k <= smooth; k++) s += height[row + (x + k) % w];
+        tmp[row + x] = s / div;
+      }
+    }
+    for (int y = 0; y < h; y++) {
+      for (int x = 0; x < w; x++) {
+        double s = 0;
+        for (int k = -smooth; k <= smooth; k++) s += tmp[((y + k) % h) * w + x];
+        height[y * w + x] = s / div;
+      }
+    }
+  }
+
+  // Row index increases with texture v, so +y here is the +v (green) axis
+  // three.js expects. flipY negates it for maps that come out lit upside down.
+  final out = Uint8List(n * 4);
+  final gsign = flipY ? -1.0 : 1.0;
+  for (int y = 0; y < h; y++) {
+    final up = ((y + 1) % h) * w, down = ((y - 1 + h) % h) * w, row = y * w;
+    for (int x = 0; x < w; x++) {
+      final xr = (x + 1) % w, xl = (x - 1 + w) % w;
+      final dx = (height[row + xr] - height[row + xl]) * 0.5 * scale;
+      final dy = (height[up + x] - height[down + x]) * 0.5 * scale;
+      double nx = -dx, ny = -dy * gsign, nz = 1.0;
+      final len = math.sqrt(nx * nx + ny * ny + nz * nz);
+      nx /= len;
+      ny /= len;
+      nz /= len;
+      final p = (row + x) * 4;
+      out[p] = ((nx * 0.5 + 0.5) * 255).round().clamp(0, 255);
+      out[p + 1] = ((ny * 0.5 + 0.5) * 255).round().clamp(0, 255);
+      out[p + 2] = ((nz * 0.5 + 0.5) * 255).round().clamp(0, 255);
+      out[p + 3] = 255;
+    }
+  }
+  return out;
+}
+
 class Texture {
   static List _lerpopacityobjects = [];
   static String defaultfontfamily =
@@ -3719,6 +3822,302 @@ class Texture {
     });
     return ret; // 1.0;
   }
+
+  // Normal maps made by createNormalMaps, keyed by source texture + options,
+  // so materials sharing a texture share one normal map.
+  static final Map<String, THREE.Texture> _normalmapcache = {};
+
+  /// Multiplier applied to [createNormalMaps]'s 'scale' so that scale 1 gives
+  /// a visible but gentle bump (roughly GIMP's Filters > Generic > Normal Map
+  /// at its default settings).
+  static double normalmapstrength = 8.0;
+
+  /// Give materials in [object] a normal map generated from their own colour
+  /// texture, like GIMP's Filters > Generic > Normal Map, so flat walls and
+  /// paving pick up bumps from the lights.
+  ///
+  /// [specs] maps a texture name to options. A material matches when its
+  /// colour texture's name or file name, or the material's own name, contains
+  /// the key (case-insensitive), e.g. 'brick' matches "Brick_Wall2.jpg".
+  /// The value is either a number (shorthand for scale) or a map of:
+  ///   'scale'  bump strength, default 1
+  ///   'flipY'  flip the green channel if bumps look lit from the wrong side
+  ///   'invert' treat light pixels as deep instead of raised
+  ///   'smooth' blur radius in pixels before taking slopes, default 1 (0 = none)
+  ///   'map'    path to a ready-made normal map (e.g. from GIMP) to use instead
+  /// A value of false or 0 means no normal map for that texture (useful with
+  /// [defaultscale], e.g. 'sea': false).
+  ///
+  /// [defaultscale]: if set, every other textured material in [object] (one
+  /// not matched by [specs]) also gets a normal map at this scale. If not set,
+  /// only the materials matched by [specs] get one.
+  ///
+  /// ```dart
+  /// await OPENWORLD.Texture.createNormalMaps(model, {
+  ///   'brick': {'scale': 2.0, 'flipY': true},
+  ///   'cobble': 1.5,
+  ///   'sea': false,
+  /// }, defaultscale: 1.0);
+  /// ```
+  /// Returns the number of materials given a normal map.
+  /// Only lit materials (Phong, Lambert, Standard...) show normal maps;
+  /// MeshBasicMaterial ignores them.
+  static Future<int> createNormalMaps(object, Map<String, dynamic> specs,
+      {double? defaultscale}) async {
+    if (object == null || (specs.isEmpty && defaultscale == null)) return 0;
+
+    Map<String, dynamic> normalise(dynamic value) {
+      Map<String, dynamic> o = {};
+      if (value is num) {
+        o['scale'] = value.toDouble();
+      } else if (value is Map) {
+        value.forEach((k, v) => o[k.toString()] = v);
+      }
+      return {
+        'scale': (o['scale'] ?? 1.0).toDouble(),
+        'flipY': o['flipY'] == true,
+        'invert': o['invert'] == true,
+        'smooth': (o['smooth'] ?? 1).toInt(),
+        'map': o['map'],
+      };
+    }
+
+    // Normalise the options once. null = explicitly no normal map.
+    final opts = <String, Map<String, dynamic>?>{};
+    specs.forEach((key, value) {
+      opts[key.toLowerCase()] =
+          (value == false || value == null || value == 0) ? null : normalise(value);
+    });
+    final defaultopts =
+        (defaultscale != null && defaultscale > 0) ? normalise(defaultscale) : null;
+
+    // Collect the materials first: traverse callbacks can't await.
+    final materials = <THREE.Material>[];
+    object.traverse((child) {
+      if (child is! THREE.Mesh) return;
+      final m = child.material;
+      if (m is THREE.GroupMaterial) {
+        // multi-material mesh: the real materials are its children
+        for (final mm in m.children) {
+          if (!materials.contains(mm)) materials.add(mm);
+        }
+      } else if (m != null && !materials.contains(m)) {
+        materials.add(m);
+      }
+    });
+
+    int count = 0;
+    for (final material in materials) {
+      final THREE.Texture? map = material.map;
+      if (map == null && material.name.isEmpty) continue;
+
+      // Names to match against: texture name, image file name, material name.
+      String src = '';
+      final img = map?.image;
+      if (img is THREE.ImageElement) {
+        src = (img.src ?? (img.url is String ? img.url : null) ?? '').toString();
+      }
+      final haystack = [
+        map?.name ?? '',
+        src.split('/').last.split('\\').last,
+        material.name,
+      ].join('|').toLowerCase();
+
+      String? key;
+      for (final k in opts.keys) {
+        if (haystack.contains(k)) {
+          key = k;
+          break;
+        }
+      }
+      Map<String, dynamic>? o;
+      if (key != null) {
+        o = opts[key]; // null if set to false/0
+      } else if (map != null) {
+        o = defaultopts; // not in specs: defaultscale, if set
+      }
+      if (o == null) continue;
+      if (material is THREE.MeshBasicMaterial) {
+        if (key != null)
+          print("createNormalMaps: '" + material.name + "' is a MeshBasicMaterial, which ignores normal maps");
+        continue;
+      }
+
+      try {
+        THREE.Texture? normal;
+        final srckey = (src.isNotEmpty ? src : (map?.uuid ?? material.uuid)) +
+            '|' + o.toString();
+        normal = _normalmapcache[srckey];
+
+        if (normal == null && o['map'] != null) {
+          // Ready-made normal map: load it the same way up as the colour map.
+          normal = await AssetPack.loadTexture(o['map'].toString(),
+              flipY: map?.flipY ?? false);
+          if (normal != null) {
+            normal.colorSpace = THREE.NoColorSpace;
+            if (o['flipY'] == true)
+              print("createNormalMaps: 'flipY' is ignored with 'map'; flip green in GIMP or use normalScale");
+          }
+        } else if (normal == null && map != null) {
+          final pixels = await _texturePixels(map, src);
+          if (pixels == null) {
+            print("createNormalMaps: can't read pixels for '" + haystack + "'");
+            continue;
+          }
+          final out = await compute(_buildNormalMap, {
+            'rgba': pixels['rgba'],
+            'width': pixels['width'],
+            'height': pixels['height'],
+            'scale': o['scale'] * normalmapstrength,
+            'flipY': o['flipY'],
+            'invert': o['invert'],
+            'smooth': o['smooth'],
+          });
+          final w = pixels['width'] as int, h = pixels['height'] as int;
+          final dt = THREE.DataTexture(THREE.Uint8Array.fromList(out), w, h,
+              null, null, null, null, null, null, null, null, null);
+          dt.flipY = false; // rows are already in texture order
+          dt.magFilter = THREE.LinearFilter;
+          dt.minFilter = THREE.LinearMipmapLinearFilter;
+          dt.generateMipmaps = true;
+          dt.colorSpace = THREE.NoColorSpace; // normal maps are linear data
+          dt.name = (map.name.isNotEmpty ? map.name : src.split('/').last) + '_normal';
+          normal = dt;
+        }
+        if (normal == null) continue;
+
+        // Same tiling as the colour map so bumps line up with the bricks.
+        if (map != null) {
+          normal.wrapS = map.wrapS;
+          normal.wrapT = map.wrapT;
+          normal.repeat.setFrom(map.repeat);
+          normal.offset.setFrom(map.offset);
+          normal.center.setFrom(map.center);
+          normal.rotation = map.rotation;
+        }
+        normal.needsUpdate = true;
+        _normalmapcache[srckey] = normal;
+
+        material.normalMap = normal;
+        material.normalScale ??= THREE.Vector2(1, 1);
+        material.needsUpdate = true;
+        count++;
+      } catch (e) {
+        print("createNormalMaps: failed for '" + haystack + "': " + e.toString());
+      }
+    }
+    print("createNormalMaps: " + count.toString() + " materials given normal maps");
+    return count;
+  }
+
+  /// RGBA bytes of [map] in the row order they were uploaded in
+  /// (row 0 = texture v 0). On native three_js keeps the decoded bytes; on web
+  /// (or when it doesn't) the image file is decoded again from [src].
+  /// RGBA bytes of [map] in the row order they were uploaded in
+  /// (row 0 = texture v 0). On native three_js keeps the decoded bytes; on web
+  /// (or when it doesn't) the image file is decoded again from [src].
+  static Future<Map<String, dynamic>?> _texturePixels(THREE.Texture map, String src) async {
+    final img = map.image;
+    if (img is THREE.ImageElement) {
+      final w = img.width.toInt(), h = img.height.toInt();
+      final d = img.data;
+      Uint8List? bytes;
+      if (d is Uint8List) {
+        bytes = d;
+      } else if (d != null && d is! String) {
+        try {
+          bytes = (d as dynamic).toDartList() as Uint8List; // THREE.Uint8Array
+        } catch (_) {
+          bytes = null; // web: an HTML image, no pixel access
+        }
+      }
+      if (bytes != null && w > 0 && h > 0 && bytes.length >= w * h * 4) {
+        return {'rgba': Uint8List.fromList(bytes.sublist(0, w * h * 4)), 'width': w, 'height': h};
+      }
+    }
+    if (src.isEmpty) return null;
+
+    // Web: the texture is an <img> with no pixel access. Its src is a URL
+    // (an asset path, or a blob: URL for images embedded in a .glb), so let
+    // Flutter fetch and decode that URL. Picture order is top row first.
+    if (kIsWeb) {
+      final completer = Completer<dynamic>();
+      final stream = NetworkImage(src).resolve(ImageConfiguration.empty);
+      late ImageStreamListener listener;
+      listener = ImageStreamListener((info, _) {
+        if (!completer.isCompleted) completer.complete(info.image);
+        stream.removeListener(listener);
+      }, onError: (e, _) {
+        if (!completer.isCompleted) completer.completeError(e);
+        stream.removeListener(listener);
+      });
+      stream.addListener(listener);
+      final image = await completer.future;
+      final bd = await image.toByteData(format: ImageByteFormat.rawStraightRgba);
+      if (bd == null) return null;
+      final w = image.width as int, h = image.height as int;
+      var rgba = bd.buffer.asUint8List(bd.offsetInBytes, w * h * 4);
+      if (map.flipY) {
+        // the native loader flips rows when map.flipY is set, so do the same
+        final rowBytes = w * 4;
+        final flipped = Uint8List(rgba.length);
+        for (int y = 0; y < h; y++) {
+          flipped.setRange((h - 1 - y) * rowBytes, (h - y) * rowBytes, rgba, y * rowBytes);
+        }
+        rgba = flipped;
+      } else {
+        rgba = Uint8List.fromList(rgba);
+      }
+      return {'rgba': rgba, 'width': w, 'height': h};
+    }
+
+    // Native without pixel data: decode the file ourselves, flipping rows
+    // when map.flipY is set as the native loader does.
+    final file = await AssetPack.loadBytes(src);
+    var decoded = im.decodeImage(file);
+    if (decoded == null) return null;
+    if (map.flipY) decoded = im.flipVertical(decoded);
+    decoded = decoded.convert(format: im.Format.uint8, numChannels: 4);
+    return {
+      'rgba': Uint8List.fromList(decoded.getBytes()),
+      'width': decoded.width,
+      'height': decoded.height
+    };
+  }
+ /* static Future<Map<String, dynamic>?> _texturePixels(THREE.Texture map, String src) async {
+    final img = map.image;
+    if (img is THREE.ImageElement) {
+      final w = img.width.toInt(), h = img.height.toInt();
+      final d = img.data;
+      Uint8List? bytes;
+      if (d is Uint8List) {
+        bytes = d;
+      } else if (d != null && d is! String) {
+        try {
+          bytes = (d as dynamic).toDartList() as Uint8List; // THREE.Uint8Array
+        } catch (_) {
+          bytes = null; // web: an HTML image, no pixel access
+        }
+      }
+      if (bytes != null && w > 0 && h > 0 && bytes.length >= w * h * 4) {
+        return {'rgba': Uint8List.fromList(bytes.sublist(0, w * h * 4)), 'width': w, 'height': h};
+      }
+    }
+    if (src.isEmpty) return null; // e.g. an image embedded in a GLB, on web
+
+    // Decode the file ourselves. Picture order is top row first; the native
+    // loader flips rows when map.flipY is set, so do the same.
+    final file = await AssetPack.loadBytes(src);
+    var decoded = im.decodeImage(file);
+    if (decoded == null) return null;
+    if (map.flipY) decoded = im.flipVertical(decoded);
+    decoded = decoded.convert(format: im.Format.uint8, numChannels: 4);
+    return {
+      'rgba': Uint8List.fromList(decoded.getBytes()),
+      'width': decoded.width,
+      'height': decoded.height
+    };
+  }*/
 
   /// Set the [opacity] of every material in an [object] with 0.0 being transparent and 1.0 being opaque
   /// Use [groupname] to set the opacity of a specific group
@@ -4717,7 +5116,8 @@ class Model {
     model?.traverse((child) {
         if (child is THREE.Mesh &&
             child.material is THREE.MeshStandardMaterial) {
-          // print("oo"+(child.material as THREE.MeshStandardMaterial).name.toString());
+          // keep the Blender material name (createNormalMaps matches on it)
+          final oldname = child.material!.name;
           if (basic != null && basic)
             child.material = THREE.MeshBasicMaterial.fromMap({
               'map': child.material?.map,
@@ -4733,6 +5133,7 @@ class Model {
             // if ((child.material as THREE.MeshStandardMaterial).name.contains(".png"))
             child.material?.transparent = transparent; //true;
           }
+          child.material?.name = oldname;
           child.castShadow = (castshadow != null && castshadow);
         }
       });
@@ -8448,8 +8849,38 @@ class Config {
     Config.showPoolsObjects(worldpos.x, worldpos.y);
   }
 
+  /// True while a showPoolsObjects() pass is running. The pass awaits
+  /// Actor.playAction for each object, and it is started (not awaited) every
+  /// frame, so without this a new pass could start while the previous one is
+  /// still waiting, re-assign or release the same pool objects, and the first
+  /// pass would then call 'callbackonvisible' for an object that now belongs to
+  /// a different position (seen on web, where the awaits take longer).
+  static bool _showingPools = false;
+  static bool _showPoolsAgain = false;
+
   /// The the players world position [x] [y] display the pool objects around the player
   static showPoolsObjects(x, y) async {
+    if (_showingPools) {
+      // A pass is already running. If this call was a forced refresh
+      // (forceShowPoolObjects sets lastx = null), remember to do a full pass
+      // once the current one finishes, because the running pass will set
+      // lastx again at its end and the forced refresh would be lost.
+      if (lastx == null) _showPoolsAgain = true;
+      return;
+    }
+    _showingPools = true;
+    try {
+      await _showPoolsObjectsPass(x, y);
+    } finally {
+      _showingPools = false;
+      if (_showPoolsAgain) {
+        _showPoolsAgain = false;
+        lastx = null; // next call (next frame) does a full pass
+      }
+    }
+  }
+
+  static Future<void> _showPoolsObjectsPass(x, y) async {
     // print("pool objects"+movediffx.toString()+" "+movediffy.toString()+" "+x.toString()+" "+lastx.toString()+" "+" "+y.toString()+" "+lasty.toString()+" ");
     if (lastx == null ||
         lasty == null ||
@@ -8632,7 +9063,12 @@ class Config {
                       poolObject.objects[j].visible = true;
                     }
 
-                    if (positionjson.containsKey('callbackonvisible'))
+                    // Only if the object still belongs to this position
+                    // after the awaits above
+                    if (positionjson.containsKey('callbackonvisible') &&
+                        identical(
+                            poolObject.objects[j].extra['currentpositionjson'],
+                            positionjson))
                       positionjson['callbackonvisible'](poolObject.objects[j]);
 
                     inc = j + 1;

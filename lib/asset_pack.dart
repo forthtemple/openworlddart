@@ -158,9 +158,36 @@ class AssetPack {
 
   /// Replaces `THREE.TextureLoader().fromAsset(path)`.
   static Future<THREE.Texture?> loadTexture(String path, {bool flipY = false}) async {
+    print("loading loadtexture path"+path);
+    final loader = THREE.TextureLoader(flipY: flipY);
+    final b = await packedBytes(path);
+    if (b != null) return loader.fromBytes(b);
+    // Web: three_js sets the <img> src to the path as given, but Flutter web
+    // serves bundled assets under an extra assets/ folder
+    // (assets/assets/textures/...). Debug only worked because the dev server
+    // also serves the project folder.
+    if (kIsWeb && !path.startsWith('assets/assets/')) path = 'assets/$path';
+    print("load texture path"+path.toString());
+    return loader.fromAsset(path);
+  }
+  /*static Future<THREE.Texture?> loadTexture(String path, {bool flipY = false}) async {
     final loader = THREE.TextureLoader(flipY: flipY);
     final b = await packedBytes(path);
     return b != null ? loader.fromBytes(b) : loader.fromAsset(path);
+  }*/
+
+  /// Loads a texture that ships inside another package's assets, e.g.
+  /// `loadPackageTexture('assets/Water_1_M_Normal.jpg', 'three_js_objects')`
+  /// in place of `TextureLoader().fromAsset(path, package: ...)`.
+  /// Web: Flutter serves package assets at assets/packages/<package>/<path>,
+  /// but three_js would request packages/<package>/<path> (a 404).
+  static Future<THREE.Texture?> loadPackageTexture(String path, String package,
+      {bool? flipY}) async {
+    final loader = flipY == null
+        ? THREE.TextureLoader()
+        : THREE.TextureLoader(flipY: flipY);
+    if (kIsWeb) return loader.fromAsset('assets/packages/$package/$path');
+    return loader.fromAsset(path, package: package);
   }
 
   /// Replaces `THREE.GLTFLoader().fromAsset(path)`. Packed models must be

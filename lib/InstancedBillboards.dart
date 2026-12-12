@@ -1,5 +1,6 @@
 // This code is to have less draw objects.
 // For example rather than draw 1000 tree sprites individually, they are drawn as a single object
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:openworld/openworld.dart' as OPENWORLD;
 import 'package:three_js/three_js.dart' as THREE;
 
@@ -23,6 +24,11 @@ class InstancedBillboards {
       material.color=color;
     material.map?.colorSpace=THREE.SRGBColorSpace;
 
+    // Web loads images with the opposite vertical orientation to native,
+    // so the sprite comes out upside down. Flip the quad's up direction on web
+    // (same fix as spriteFlipY in vegetation.dart).
+    final upSign = kIsWeb ? '+' : '-';
+
     material.onBeforeCompile = (shader, renderer) {
       shader.vertexShader = shader.vertexShader.replaceFirst(
           '#include <project_vertex>',
@@ -42,7 +48,7 @@ class InstancedBillboards {
         vec3 cameraUp    = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
         vec3 billboardWorldPos = instancePosition
           + cameraRight * position.x * instanceScale.x
-          - cameraUp    * position.y * instanceScale.y;
+          $upSign cameraUp    * position.y * instanceScale.y;
         vec4 mvPosition = viewMatrix * vec4(billboardWorldPos, 1.0);
         gl_Position = projectionMatrix * mvPosition;
         '''
