@@ -3403,8 +3403,7 @@ class SecondTemplePageState extends State<SecondTemplePage> {
   //      .fromAsset('assets/models/temple/normalstepold.jpg');//textures/water/Water_1_M_Normal.jpg');//THREE.TextureLoader().loadAsync('assets/textures/water/Water_1_M_Normal.jpg');
 
     /*   This is the old secondary texture
-    THREE.Texture? textureaerial = await THREE.TextureLoader()
-          .fromAsset('assets/models/temple/detailmap.jpg');//jpg');//png');
+    THREE.Texture? textureaerial = await AssetPack.loadTexture('assets/models/temple/detailmap.jpg');//jpg');//png');
       textureaerial?.wrapS = THREE.RepeatWrapping;
       textureaerial?.wrapT = THREE.RepeatWrapping;
       textureaerial?.needsUpdate = true;
@@ -3632,7 +3631,11 @@ class SecondTemplePageState extends State<SecondTemplePage> {
                       spriteMaterial.color = ambience!.color as THREE.Color;
                     //  print("mmcol"+spriteMaterial.color.red.toString()+" "+spriteMaterial.color.green.toString()+" "+spriteMaterial.color.blue.toString());
                   }
-
+                 /* if (kIsWeb) {
+                  // must flip for android and ios for some reason
+                      (spriteMaterial as THREE.SpriteMaterial).map?.wrapT = THREE.RepeatWrapping;
+                      (spriteMaterial as THREE.SpriteMaterial).map?.repeat.y = -1.0;
+                    }*/
                   threeJs.scene.add(group);
                 }
                 numsprites++;
@@ -3861,7 +3864,7 @@ class SecondTemplePageState extends State<SecondTemplePage> {
       print("create cloud");
       var geometry = new THREE.PlaneGeometry(2000, 2000);
       var texturei =
-      await THREE.TextureLoader().fromAsset('assets/textures/clouds.png');
+      await AssetPack.loadTexture('assets/textures/clouds.png');
       texturei?.wrapS = THREE.RepeatWrapping;
       texturei?.wrapT = THREE.RepeatWrapping;
       texturei?.needsUpdate = true;
@@ -6055,8 +6058,7 @@ class SecondTemplePageState extends State<SecondTemplePage> {
     addProgress();
     saltpile.scale.setValues(0.012, 0.012, 0.012);
 
-    normalsalt = await THREE.TextureLoader()
-         .fromAsset('assets/textures/normalsalt.jpg');
+    normalsalt = await AssetPack.loadTexture('assets/textures/normalsalt.jpg');
     addProgress();
 
     turban = await OPENWORLD.Model.createModel('assets/models/turban.glb');
